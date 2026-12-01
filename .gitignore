@@ -1,0 +1,36 @@
+# Artifacts and outputs
+artifacts/
+outputs/
+runs/
+*.pt
+*.pth
+*.ckpt
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Research temporary
+research/blockers/*.tmp
+research/paper_reading/*.tmp
+
+# Logs
+*.log
+logs/
