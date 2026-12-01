@@ -1,0 +1,579 @@
+# Goal1：Sim2Sim 跨仿真器鲁棒性验证
+
+**日期**：2026-12-01<br>
+**状态**：`DECISIONS_CONFIRMED` ✅ **所有10个决策已确认**<br>
+**仓库**：`https://github.com/Bubble252/auv-sim2sim`<br>
+**本地路径**：`/home/bubble/水下机器人/settled_sim2sim`<br>
+**管理skill**：`ml-dl-skill`<br>
+**目的**：用Stonefish仿真器验证PVS训练策略的跨仿真器鲁棒性
+
+---
+
+## Research Contract
+
+```yaml
+autoresearch:
+  required: true
+  triggers:
+    - gate_fail_twice
+    - no_metric_movement_after_3_fixes
+    - heldout_collapse
+    - seed_noise_ambiguous
+  ledger: research/LEDGER.jsonl
+  blockers_dir: research/blockers/
+  reading_dir: research/paper_reading/
+  max_outer_loops: 3
+  check_command: python ../scripts/check_research_ledger.py --goal Goal1 --goal-doc doc/goals/goal1_crosssim_robustness_decisions_20261201.md --strict
+```
+
+**说明**：探索型goal（D8决议），遇到hard blocker需进入autoresearch循环。
+
+---
+
+## 快速决策汇总
+
+| 决策 | 结果 | 核心内容 |
+|------|------|---------|
+| **D1** | B（评估+诊断） | 量化gap + 失败归因，不做改进 |
+| **D2** | A（Stonefish only） | 专注水动力学sim2sim，OceanSim不进本goal |
+| **D3** | B（使用现有metrics） | `safety_max≤0.02`, `completion_min≥0.70`，相对PVS degradation <30% |
+| **D4** | C（完整矩阵） | 5个配置：ALOS MOD2/4/5(COMP+NOCOMP) + PE2E MOD4，共150 runs |
+| **D5** | B（标准集） | S1 + S2 + 1个held-out，各5 seeds，held-out需预注册 |
+| **D6** | A（有PVS基线） | 同checkpoint在PVS跑同场景，配对量化gap |
+| **D7** | 软实时目标 | 尽力50Hz，不作硬门；记录延迟分布，优先策略有效性 |
+| **D8** | A（探索型） | `required: true`，触发blocker进autoresearch |
+| **D9** | 修订版 | 硬门与D3对齐，PVS degradation <30%是核心验收标准 |
+| **D10** | 弹性预算 | 按部就班推进，质量优先于速度，不设硬deadline |
+
+---
+
+- **前序**：Goal189/191 (settled_局部规划器_反应式) 完成了PPO训练，策略在PVS上达到了目标成功率
+- **目标**：证明这些策略在其他仿真器上也能work，量化sim2sim gap
+- **非目标**：不追求完美的动力学辨识，不要求实时50Hz控制
+- **参考资源**：
+  - settled_展示UI/sim2sim/ 中的动力学辨识代码
+  - settled_局部规划器_反应式 中的训练策略
+  - 研究记录：research/paper_reading/2026-11-27-sim2sim-id-expand-multi-output-gp.md
+
+---
+
+## 决策项清单（D1-D10）
+
+### D1：Goal范围界定
+
+**问题**：这个goal的核心验证目标是什么？
+
+**方案A**：纯评估型goal
+- 只做异步评估，不训练
+- 用现有最好checkpoint
+- 重点：能否完成任务（成功率）
+
+**方案B**：评估+诊断型goal ⭐ 推荐
+- 评估 + gap量化 + 失败归因
+- 包含开环轨迹对比（PVS vs 目标仿真器）
+- 重点：gap在哪、为什么失败
+- 时间成本：+2-3天诊断
+
+**方案C**：评估+改进型goal
+- 评估 + 控制器重调 + 再评估
+- 可能涉及fine-tune策略
+- 重点：如何缩小gap
+- 时间成本：+1周
+
+**决议**：[x] B ⭐ **已确认** (2026-12-01)
+- 评估 + 诊断型goal
+- 量化gap + 失败归因
+- 时间：1-2周
+
+---
+
+### D2：仿真器覆盖范围
+
+**问题**：需要评估哪些仿真器？
+
+**重要澄清**（2026-12-01）：
+- 训练环境：PVS（Fossen 6-DOF解析水动力学）
+- 策略输入：状态量（位置、速度、姿态）
+- OceanSim：用于传感器开发，不是水动力学验证目标
+- Stonefish：网格CFD-lite水动力学，核心sim2sim目标
+
+**方案A**：只Stonefish（专注水动力学验证）⭐ 更新后推荐
+- ✅ 核心价值：PVS（解析Fossen）→ Stonefish（网格CFD水动力学）
+- ✅ 状态量策略，不需要OceanSim渲染传感器
+- ✅ Stonefish自带相机（如需要）
+- ✅ 专注水动力学sim2sim gap
+- ⏱️ 时间：1周高效完成
+- 适合：直接回答"水动力学建模差异下的鲁棒性"
+
+~~**方案B**：Stonefish + OceanSim~~（已废弃）
+- ❌ 策略基于状态量，OceanSim传感器无增量价值
+
+~~**方案C**：三仿真器~~（已废弃）
+
+**决议**：[x] A ⭐ **已确认** (2026-12-01)
+- 只验证Stonefish
+- 专注水动力学sim2sim
+- OceanSim不进本goal（它是传感器工具，不是动力学验证目标）
+
+---
+
+### D3：成功标准定义（使用已有评估体系）
+
+**问题**：用什么具体指标衡量"鲁棒性通过"？
+
+**重要说明**：使用settled_局部规划器_反应式已有的评估指标体系（Rollout.summary()）
+
+**已有评估指标**（来自auv_lowlevel/evaluate.py）：
+- `success`: bool - 是否到达目标
+- `path_completion_ratio`: 0-1 - 路径完成度
+- `three_d_rmse_m`: float - 3D路线RMSE（米）
+- `horizontal_rmse_m`: float - 水平RMSE
+- `vertical_rmse_m`: float - 垂直RMSE
+- `termination`: str - 终止原因（safety/timeout/success）
+- `saturation_rate`: float - 执行器饱和率
+- `final_goal_distance_m`: float - 最终到目标距离
+
+---
+
+**方案A**：宽松口径
+- **硬门**: `safety_max=0.05`（5%安全终止容忍）、`completion_min=0.50`
+- **软门**: `three_d_rmse_m < 3.0m`（S1）、`< 4.0m`（S2）
+- 相对PVS退化：<40%
+
+**方案B**：中等口径 ⭐ 推荐
+- **硬门**: 
+  - `safety_max=0.02`（2%安全终止，接近PVS训练标准）
+  - `completion_min=0.70`（70%路径完成）
+- **软门**（诊断指标）:
+  - S1 `three_d_rmse_m < 2.0m`
+  - S2 `three_d_rmse_m < 3.0m`
+  - `success_rate > 0.50`（作为诊断，不作为硬门）
+- **相对PVS退化**: 
+  - `completion_ratio`下降 <30%
+  - `three_d_rmse_m`增加 <50%
+- 适合：有说服力的鲁棒性证明
+
+**方案C**：严格口径（接近PVS训练Gate）
+- **硬门**: `safety_max=0.01`、`completion_min=0.80`（StageGate标准）
+- **软门**: S1 `three_d_rmse_m < 1.5m`、S2 `< 2.5m`
+- 相对PVS退化：<20%
+- 风险：可能过严
+
+---
+
+**具体评价矩阵**（方案B示例）：
+
+| 指标类型 | 指标名称 | PVS基线（待测） | Stonefish目标 | 类型 |
+|---------|----------|----------------|--------------|------|
+| 硬门 | safety_rate | <0.01 | <0.02 | 必须满足 |
+| 硬门 | path_completion_ratio | >0.80 | >0.70 | 必须满足 |
+| 软门 | three_d_rmse_m (S1) | ~1.5m | <2.0m | 诊断 |
+| 软门 | three_d_rmse_m (S2) | ~2.5m | <3.0m | 诊断 |
+| 软门 | success_rate (S1) | ~0.85 | >0.60 | 诊断 |
+| 软门 | saturation_rate | ~0.15 | <0.30 | 诊断 |
+
+**裁决规则**（遵循已有实验纪律）：
+- **PASS**: 所有硬门通过 + 软门不出现系统性退化
+- **DIAGNOSTIC**: 硬门通过但软门擦线，记录gap并进入分析
+- **FAIL**: 任一硬门失败，触发autoresearch
+
+**Gate定义**（使用StageGate格式）：
+```python
+# Stonefish sim2sim gate
+StageGate(
+    safety_max=0.02,        # 2% 安全终止容忍
+    completion_min=0.70     # 70% 路径完成
+)
+```
+
+---
+
+**决议**：[x] B ⭐ **已确认** (2026-12-01)
+- 使用已有的Rollout.summary()指标
+- 硬门：safety_max=0.02、completion_min=0.70
+- 软门：three_d_rmse_m、success_rate作为诊断
+- 相对PVS退化<30%
+
+---
+
+### D4：Checkpoint选择（矩阵覆盖）
+
+**问题**：用哪些策略做跨仿真器评估？
+
+**重要更新**：不限于单个checkpoint，可以验收多个配置组，更全面证明鲁棒性。
+
+---
+
+**方案A**：单一最优checkpoint（快速验证）
+- 只用Goal191 MOD5 final
+- 时间：1周
+- 适合：快速拿到初步结论
+
+**方案B**：ALOS组配置矩阵 ⭐ 推荐
+- **ALOS MOD2** (Goal189或类似)
+- **ALOS MOD4** (Goal???或类似)
+- **ALOS MOD5** (Goal191)
+- 时间：1-2周
+- 价值：证明不同动力学参数配置的鲁棒性
+
+**方案C**：方法对比矩阵（完整验收）
+- **ALOS组**: MOD2、MOD4、MOD5
+- **PE2E组**: MOD2、MOD4、MOD5
+- **传统方法**: ALOS + PD/PI（无学习，纯控制器）
+- 时间：2-3周
+- 价值：
+  - ALOS vs PE2E：路径跟踪 vs 端到端
+  - 有学习 vs 无学习（传统PD/PI）
+  - 更全面的鲁棒性证明
+
+---
+
+**具体checkpoint候选清单**（基于服务器实际文件）：
+
+| 组别 | 配置 | 来源 | Checkpoint路径 | 备注 |
+|------|------|------|---------------|------|
+| **ALOS** | MOD2 | Goal189 | `/runs/auv-local/goal189/20261125-c6-mod2-e7bad31/train/final.pt` | 11.7MB ✓ |
+| **ALOS** | MOD4 | Goal189 | `/runs/auv-local/goal189/20261125-c6-mod4-e7bad31-resume541/train/final.pt` | 11.8MB ✓ |
+| **ALOS** | MOD5 COMP | Goal191 | `/runs/auv-local/goal191/20261126-mod5-ab6768e/smoke/comp/ppo/final.pt` | 有海流补偿 |
+| **ALOS** | MOD5 NOCOMP | Goal191 | `/runs/auv-local/goal191/20261126-mod5-ab6768e/smoke/nocomp/ppo/final.pt` | 无海流补偿 |
+| **PE2E** | MOD2 | Goal192 | `/runs/auv-local/goal192/20261128-smoke/g189_pe2e_mod2` | 待确认格式 |
+| **PE2E** | MOD4 | Goal182 | `/runs/auv-local/goal182/20261117-goal182-mod4-077ef84/smoke_noeval/pe2e_bcft/final.pt` | ✓ |
+| **PE2E** | MOD4 | Goal192 | `/runs/auv-local/goal192/.../g189_pe2e_mod4/.../final.pt` | 多个cells |
+| **传统** | PD/PI | - | 待确认 | 纯控制器基线 |
+
+---
+
+**决议**：[x] C（完整矩阵）⭐ **已确认** (2026-12-01)
+
+**最终Checkpoint清单**：
+
+| 组别 | 配置 | 来源 | Checkpoint路径 | 状态 |
+|------|------|------|---------------|------|
+| **ALOS** | MOD2 | Goal189 | `/runs/auv-local/goal189/20261125-c6-mod2-e7bad31/train/final.pt` | ✅ 已确认 |
+| **ALOS** | MOD4 | Goal189 | `/runs/auv-local/goal189/20261125-c6-mod4-e7bad31-resume541/train/final.pt` | ✅ 已确认 |
+| **ALOS** | MOD5 COMP | Goal191 | `/runs/auv-local/goal191/20261126-mod5-ab6768e/smoke/comp/ppo/final.pt` | ✅ 已确认 |
+| **ALOS** | MOD5 NOCOMP | Goal191 | `/runs/auv-local/goal191/20261126-mod5-ab6768e/smoke/nocomp/ppo/final.pt` | ✅ 已确认 |
+| **PE2E** | MOD2 | Goal189 | 待Goal1中实现训练 | 🔨 需新训练 |
+| **PE2E** | MOD4 | Goal192 | `/runs/auv-local/goal192/.../g189_pe2e_mod4/.../` (cells) | ✅ 已确认 |
+| **传统** | PD/PI | Goal30? | ALOS纯控制器（无学习），待确认或实现 | ⚠️ 可选 |
+
+**执行策略**（阶段式推进）：
+
+**Phase 1 - Smoke（2天）**：
+- 只跑ALOS MOD5 COMP（1个配置，S1+S2各1 seed）
+- 快速验证Stonefish接入可行性
+
+**Phase 2 - Screen（5天）**：
+- ALOS组：MOD2、MOD4、MOD5 COMP、MOD5 NOCOMP（4个配置）
+- PE2E MOD4（Goal192）
+- 各配置：S1+S2，各3 seeds
+
+**Phase 3 - 可选扩展**：
+- PE2E MOD2：如需要，在Goal1中实现训练
+- 传统PD/PI：如找到现成数据，补充验收
+
+**总checkpoint数**（确定的）：
+- ALOS：4个配置
+- PE2E：1个配置（MOD4）
+- 合计：**5个配置** × (S1+S2) × 3 seeds = **30个评估runs**
+
+---
+
+**Q&A记录**（2026-12-01）：
+- Q1: ALOS MOD5 → 都要验收（COMP+NOCOMP）
+- Q2: PE2E MOD4 → 用Goal192版本
+- Q3: PE2E MOD2 → 需要新实现（可选）
+- Q4: 传统PD/PI → 未找到明确现成数据，标记可选
+- Q5: PE2E MOD5 → 不需要（服务器上无）
+
+---
+
+**我的建议**（方案B或C）：
+
+**如果选方案B（ALOS组，推荐）**：
+- 验收：ALOS MOD2/MOD4/MOD5
+- 时间：1-2周
+- 适合：证明动力学参数鲁棒性
+
+**如果选方案C（完整矩阵）**：
+- 验收：ALOS组 + PE2E组 + PD/PI传统
+- 时间：2-3周
+- 适合：方法对比 + 完整鲁棒性报告
+
+---
+
+**执行策略**（如果选矩阵）：
+1. **Smoke阶段**：只跑MOD5（1个配置，1 seed）快速验证
+2. **Screen阶段**：扩展到MOD2/MOD4/MOD5（3个配置，各3 seeds）
+3. **可选扩展**：如果时间允许，补PE2E组或PD/PI传统基线
+
+---
+
+**需要你确认的信息**：
+1. **PE2E的Goal编号**是什么？（MOD2/MOD4/MOD5分别对应哪些Goal？）
+2. **ALOS MOD4**对应哪个Goal？
+3. **传统PD/PI基线**是否已有现成评估数据？
+
+**决议**：[ ] A 单一  [ ] B ALOS矩阵 ⭐  [ ] C 完整矩阵
+
+**你的决定：D4 = ?**  
+回答 A / B / C，并告诉我PE2E和ALOS MOD4的Goal编号
+
+---
+
+### D5：评估场景范围
+
+**问题**：评估哪些场景？
+
+**方案A**：最小集 ⭐ 推荐
+- S1（简单场景）
+- S2（中等难度）
+- 各3个seeds
+- 时间：快，可快速smoke
+- 覆盖：基础
+
+**方案B**：标准集
+- S1 + S2 + 1个held-out场景
+- 各5个seeds
+- 时间：中等
+- 覆盖：较全面
+
+**方案C**：完整矩阵
+- 所有PVS训练场景（包括C0-C6课程各阶段）
+- 10+ seeds
+- 时间：长
+- 覆盖：极全面
+
+**决议**：[x] B ⭐ **已确认** (2026-12-01)
+- S1 + S2 + 1个held-out场景
+- 各5 seeds
+- held-out场景待Goal1执行前预注册，不能事后换
+
+---
+
+### D6：对比基线
+
+**问题**：是否需要与PVS结果对比？
+
+**方案A**：有PVS基线 ⭐ 推荐
+- 同checkpoint在PVS上跑同场景（如果没有现成数据）
+- 量化gap（成功率、RMSE、碰撞率、clearance）
+- 更有说服力，能证明"可接受的gap"
+- 时间：+2-3天smoke PVS（或复用已有数据）
+
+**方案B**：无PVS基线
+- 只看目标仿真器能否完成
+- 更简单，但缺乏对比
+- 难以判断是gap问题还是策略本身问题
+
+**决议**：[x] 有基线 ⭐ **已确认** (2026-12-01)
+- 5个配置在PVS上跑完整的S1+S2+held-out，各5 seeds
+- 与Stonefish结果配对比较，量化gap（成功率、RMSE、碰撞率、clearance）
+- PVS基线与Stonefish评估并行执行
+
+---
+
+### D7：实时性要求
+
+**问题**：是否要求实时50Hz控制？
+
+**方案A**：不要求实时 ⭐ 推荐
+- 异步评估即可
+- Stonefish/OceanSim渲染慢没关系
+- 重点：策略有效性，不是系统性能
+- Goal8已证明实时困难
+
+**方案B**：要求实时50Hz
+- 必须满足控制周期
+- OceanSim已知困难（Goal8 p95=20.75ms超标）
+- Stonefish也不保证实时
+- 可能导致无法通过
+
+**决议**：[x] 软实时目标 ⭐ **已确认** (2026-12-01)
+
+**执行策略**：
+- **尽力满足50Hz实时**（纯动力学无传感器理论上应该足够快）
+- **不作为硬门**：达不到实时不判FAIL，但需诊断原因
+- **记录延迟分布**：p50/p95/p99，用于判断是否系统性瓶颈
+- **优先级**：策略有效性 > 实时性
+
+**理由**：
+- 当前实验不涉及视觉/声呐渲染，只用动力学
+- 纯动力学loop理论上可以跑快
+- 如果达不到实时，需要诊断是Stonefish配置问题还是固有限制
+- Goal8的OceanSim p95=20.75ms超标是因为传感器渲染，不适用于本Goal
+
+---
+
+### D8：Autoresearch配置
+
+**问题**：是否设置为探索型goal？
+
+**方案A**：required: true 探索型 ⭐ 推荐
+- 如果评估失败需要归因
+- 触发blocker后写research记录
+- 可能pivot到改进方案（D1-C）
+- 更诚实地对待失败
+
+**方案B**：required: false 验证型
+- 只是运行已有策略
+- 失败就记录失败原因
+- 不强制进入autoresearch
+- 更快推进，但缺乏系统性跟踪
+
+**决议**：[x] 探索型(required: true) ⭐ **已确认** (2026-12-01)
+
+**触发条件**（遵循AGENTS.md §3）：
+- 同一Gate连续失败2次
+- 连续3次修复后指标没有移动
+- held-out出现系统性错误
+- 两个方法差异小于seed噪声
+- 现有hypothesis无法解释失败
+
+**响应流程**：
+1. 写 `research/blockers/<date>-<slug>.md`
+2. 至少2个可证伪hypothesis
+3. 按"数据→标签→评测→baseline→架构→文献"排查
+4. 在 `research/LEDGER.jsonl` 写entry，必须有`decision`和`next`
+5. `decision`只能是`continue`/`pivot`/`stop`
+
+---
+
+### D9：Gate设计
+
+**问题**：什么情况算PASS/FAIL？
+
+#### 硬门（不能妥协）⭐ **已确认** (2026-12-01)
+- [x] 0 NaN / 0 Inf / 0 程序崩溃
+- [x] checkpoint hash一致，可重现
+- [x] 评估协议完整（所有scene × seed跑完）
+- [x] 无异常的状态截断或reset错误
+- [x] **safety_max ≤ 0.02**（与D3对齐）
+- [x] **completion_min ≥ 0.70**（与D3对齐）
+
+#### 软门（诊断用，不阻止PASS）⭐ **已确认** (2026-12-01)
+- **success_rate**（已有metric，从`Rollout.summary()`）
+- **three_d_rmse_m**（已有metric，从`Rollout.summary()`）
+- **相对PVS degradation <30%**（D3决议，核心指标）
+- 没有场景100%系统性失败
+
+#### 失败裁决规则 ⭐ **已确认** (2026-12-01)
+
+| 观察 | 判读 | 下一步 |
+|------|------|--------|
+| 硬门全部通过 + PVS degradation <30% | **PASS** | 记录结果，完成goal |
+| 硬门通过 + PVS degradation 30-50% | **DIAGNOSTIC** | 分析原因，可选autoresearch |
+| 任一硬门失败 | **FAIL** | 进autoresearch |
+| 程序崩溃/NaN | **PROTOCOL_ERROR** | 修复后重跑 |
+
+**说明**：
+- 硬门阈值与D3决议完全对齐（`safety_max=0.02`, `completion_min=0.70`）
+- 软门只用于诊断，不阻止PASS判定
+- PVS degradation <30%是核心验收标准
+
+---
+
+### D10：时间预算和优先级
+
+**问题**：这个goal的优先级和时间限制？
+
+**方案A**：快速验证（1周内完成） ⭐ 推荐
+- Smoke：2天（Stonefish 1个seed S1/S2）
+- Screen：3天（OceanSim补充验证，3 seeds）
+- 文档+诊断：2天
+- 适合：快速拿到初步结论
+
+**方案B**：标准流程（2周）
+- Smoke：3天
+- Screen：5天（多seed验证方向）
+- Formal：5天（完整矩阵）
+- 文档：2天
+- 适合：正式结论发表
+
+**方案C**：深度研究（1月）
+- 包含失败原因深度归因
+- 控制器重调实验（如需要）
+- 完整autoresearch循环
+- 适合：回答根本问题
+
+**考虑因素**：
+- UI v2项目已交付（可并行）
+- Sim2sim是鲁棒性验证，不是核心功能开发
+- 快速结论比完美结论更有价值
+
+**决议**：[x] 弹性预算 ⭐ **已确认** (2026-12-01)
+
+**执行策略**：
+- **Phase 1 - Smoke**：ALOS MOD5 COMP，S1+S2各1 seed，验证Stonefish接入
+- **Phase 2 - Screen**：5个配置，S1+S2各3 seeds（Stonefish + PVS并行）
+- **Phase 3 - 补全**：补齐5 seeds + held-out场景
+- **Phase 4 - 文档**：记录结果，autoresearch（如触发）
+
+**时间原则**：
+- 不设硬deadline，按部就班推进
+- 每个phase完成后评估是否继续
+- 遇到blocker触发autoresearch，需要多久就多久
+- 质量优先于速度
+
+**预期总工作量**：
+- 确定的评估runs：**150个**（5配置 × 3场景 × 5 seeds × 2仿真器）
+- 可选扩展：PE2E MOD2、传统PD/PI（如果Phase 2顺利）
+
+---
+
+## 目前的"推荐方案组合"
+
+如果你全部同意推荐，就是这样的Goal1：
+
+```yaml
+# 目标
+Sim2Sim 跨仿真器鲁棒性验证
+用 Stonefish + OceanSim 评估 Goal191 MOD5 策略
+
+# 范围
+评估 + 诊断（量化gap）
+
+# 评估规模
+S1 + S2 场景，各 3 seeds，包含 PVS 基线对比
+
+# 成功标准
+S1 成功率 >70%，S2 >50%
+相对 PVS 下降不超过 30%
+
+# 时间
+1 周快速验证（smoke + screen + 诊断）
+
+# 类型
+Autoresearch: required=true （如失败，启动根因分析）
+
+# 实时性
+不要求 50Hz，异步评估即可
+```
+
+---
+
+## 下一步
+
+请告诉我你对这 10 个定夺项的选择（可以 D1-D10 逐个回答，或直接说"同意推荐组合"）。
+
+一旦你确认，我会立即生成**完整的 Goal1 执行计划文档**，包括：
+- 完整的 Research Contract
+- 详细的执行步骤（Step 0-5）
+- 具体的 Gate 阈值
+- 运行命令和验证脚本
+- Autoresearch 触发条件
+
+---
+
+**文档位置**：`settled_sim2sim/doc/goals/goal1_crosssim_robustness_decisions_20261201.md`
+
+**GitHub远端**：https://github.com/Bubble252/auv-sim2sim
+
+**本地路径**：`/home/bubble/水下机器人/settled_sim2sim/doc/goals/goal1_crosssim_robustness_decisions_20261201.md`
+## 已确认决议摘要 (2026-12-01)
+
+- **D1 Goal范围**: B（评估+诊断型）✅
+- **D2 仿真器**: A（只Stonefish，专注水动力学）✅
+- **D3-D10**: 待确认
+
+---
