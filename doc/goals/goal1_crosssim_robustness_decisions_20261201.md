@@ -552,28 +552,271 @@ Autoresearch: required=true （如失败，启动根因分析）
 
 ---
 
-## 下一步
+## 执行清单（Execution Checklist）
 
-请告诉我你对这 10 个定夺项的选择（可以 D1-D10 逐个回答，或直接说"同意推荐组合"）。
+### 准备阶段（Phase 0）
 
-一旦你确认，我会立即生成**完整的 Goal1 执行计划文档**，包括：
-- 完整的 Research Contract
-- 详细的执行步骤（Step 0-5）
-- 具体的 Gate 阈值
-- 运行命令和验证脚本
-- Autoresearch 触发条件
+#### 环境与依赖
+- [ ] **Stonefish安装与配置**
+  - [ ] Stonefish编译成功
+  - [ ] Python bindings可用
+  - [ ] Smoke test通过（空场景加载）
+  - 验证：`python -c "import stonefish; print(stonefish.__version__)"`
+
+- [ ] **场景定义与预注册**
+  - [ ] S1场景定义完成（简单直线/转弯）
+  - [ ] S2场景定义完成（中等障碍/流场）
+  - [ ] Held-out场景预注册（不能事后换！）
+  - 记录位置：`doc/goals/goal1_scenarios.md`
+
+- [ ] **Checkpoint准备**
+  - [ ] ALOS MOD2下载：`/runs/.../goal189/.../mod2/final.pt`
+  - [ ] ALOS MOD4下载：`/runs/.../goal189/.../mod4/final.pt`
+  - [ ] ALOS MOD5 COMP下载：`/runs/.../goal191/.../comp/ppo/final.pt`
+  - [ ] ALOS MOD5 NOCOMP下载：`/runs/.../goal191/.../nocomp/ppo/final.pt`
+  - [ ] PE2E MOD4下载：`/runs/.../goal192/.../g189_pe2e_mod4/...`
+  - [ ] Checkpoint SHA256验证记录
+  - 记录位置：`artifacts/checkpoints/MANIFEST.txt`
+
+#### 评估基础设施
+- [ ] **评估入口脚本**
+  - [ ] `eval_stonefish.py` 实现
+  - [ ] `eval_pvs_baseline.py` 实现
+  - [ ] 命令行参数：`--config`, `--checkpoint`, `--scene`, `--seed`, `--output`
+  - Smoke test通过
+
+- [ ] **结果收集与审计**
+  - [ ] `Rollout.summary()` 在Stonefish中可用
+  - [ ] 输出schema验证器实现
+  - [ ] Gate checker实现：硬门（safety≤0.02, completion≥0.70）
+  - [ ] PVS degradation计算器实现
 
 ---
 
-**文档位置**：`settled_sim2sim/doc/goals/goal1_crosssim_robustness_decisions_20261201.md`
+### Phase 1 - Smoke（快速验证）
 
-**GitHub远端**：https://github.com/Bubble252/auv-sim2sim
+#### 目标
+验证Stonefish接入可行性，1个配置1个seed即可判断方向。
 
-**本地路径**：`/home/bubble/水下机器人/settled_sim2sim/doc/goals/goal1_crosssim_robustness_decisions_20261201.md`
-## 已确认决议摘要 (2026-12-01)
+#### 任务清单
+- [ ] **ALOS MOD5 COMP - Stonefish S1**
+  - [ ] Seed 42001运行完成
+  - [ ] 无NaN/Inf/崩溃
+  - [ ] `episodes.jsonl` 生成
+  - [ ] `summary.json` 包含完整指标
+  - 输出路径：`artifacts/phase1/stonefish/alos_mod5_comp/s1_seed42001/`
 
-- **D1 Goal范围**: B（评估+诊断型）✅
-- **D2 仿真器**: A（只Stonefish，专注水动力学）✅
-- **D3-D10**: 待确认
+- [ ] **ALOS MOD5 COMP - Stonefish S2**
+  - [ ] Seed 42001运行完成
+  - [ ] 无NaN/Inf/崩溃
+  - 输出路径：`artifacts/phase1/stonefish/alos_mod5_comp/s2_seed42001/`
+
+- [ ] **ALOS MOD5 COMP - PVS Baseline S1**
+  - [ ] Seed 42001运行完成
+  - 输出路径：`artifacts/phase1/pvs/alos_mod5_comp/s1_seed42001/`
+
+- [ ] **ALOS MOD5 COMP - PVS Baseline S2**
+  - [ ] Seed 42001运行完成
+  - 输出路径：`artifacts/phase1/pvs/alos_mod5_comp/s2_seed42001/`
+
+#### Smoke Gate
+- [ ] 硬门：0 NaN/Inf/崩溃
+- [ ] 硬门：Checkpoint hash一致
+- [ ] 软门：Stonefish S1 completion > 0.3（至少能跑起来）
+- [ ] 诊断：记录初步gap（Stonefish vs PVS）
+
+**决策点**：
+- ✅ PASS → 进入Phase 2
+- ❌ FAIL → 进autoresearch，调查Stonefish配置问题
+
+---
+
+### Phase 2 - Screen（方向验证）
+
+#### 目标
+5个配置各3 seeds，验证方向是否正确。
+
+#### Stonefish评估
+- [ ] **ALOS MOD2**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+  - 输出：`artifacts/phase2/stonefish/alos_mod2/{s1,s2}_seed*/`
+
+- [ ] **ALOS MOD4**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+  - 输出：`artifacts/phase2/stonefish/alos_mod4/{s1,s2}_seed*/`
+
+- [ ] **ALOS MOD5 COMP**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+  - 输出：`artifacts/phase2/stonefish/alos_mod5_comp/{s1,s2}_seed*/`
+
+- [ ] **ALOS MOD5 NOCOMP**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+  - 输出：`artifacts/phase2/stonefish/alos_mod5_nocomp/{s1,s2}_seed*/`
+
+- [ ] **PE2E MOD4**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+  - 输出：`artifacts/phase2/stonefish/pe2e_mod4/{s1,s2}_seed*/`
+
+#### PVS Baseline评估（并行）
+- [ ] **ALOS MOD2 - PVS**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+
+- [ ] **ALOS MOD4 - PVS**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+
+- [ ] **ALOS MOD5 COMP - PVS**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+
+- [ ] **ALOS MOD5 NOCOMP - PVS**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+
+- [ ] **PE2E MOD4 - PVS**
+  - [ ] S1: seeds [42001, 42002, 42003] ✅
+  - [ ] S2: seeds [42001, 42002, 42003] ✅
+
+#### Screen分析
+- [ ] **结果收集**
+  - [ ] 所有60个runs完成（5配置×2场景×3seeds×2仿真器）
+  - [ ] 完整性审计：`python check_phase2_completeness.py`
+  - [ ] 生成汇总表：`results/phase2_summary.csv`
+
+- [ ] **Gate检查**
+  - [ ] 硬门检查：safety_max, completion_min, 无NaN/崩溃
+  - [ ] 软门诊断：PVS degradation初步统计
+  - [ ] 生成Gate报告：`results/phase2_gate_report.md`
+
+**决策点**：
+- ✅ PASS（硬门全过 + degradation初步可接受）→ 进入Phase 3
+- ⚠️ DIAGNOSTIC（硬门过但degradation 30-50%）→ 分析原因，决定是否继续
+- ❌ FAIL（任一硬门失败）→ 进autoresearch
+
+---
+
+### Phase 3 - 补全（完整评估）
+
+#### 目标
+补齐5 seeds，加入held-out场景，完整验收。
+
+#### 补齐Stonefish评估（Seeds 4-5）
+- [ ] **5个配置 × S1 × seeds [42004, 42005]**
+  - [ ] ALOS MOD2 ✅
+  - [ ] ALOS MOD4 ✅
+  - [ ] ALOS MOD5 COMP ✅
+  - [ ] ALOS MOD5 NOCOMP ✅
+  - [ ] PE2E MOD4 ✅
+
+- [ ] **5个配置 × S2 × seeds [42004, 42005]**
+  - [ ] ALOS MOD2 ✅
+  - [ ] ALOS MOD4 ✅
+  - [ ] ALOS MOD5 COMP ✅
+  - [ ] ALOS MOD5 NOCOMP ✅
+  - [ ] PE2E MOD4 ✅
+
+#### Held-out场景评估
+- [ ] **Held-out场景定义**（从Phase 0预注册中取，不能换！）
+  - 记录场景名称：`___________`
+  - 场景参数hash：`___________`
+
+- [ ] **5个配置 × Held-out × 5 seeds [42001-42005]**
+  - [ ] ALOS MOD2 - Stonefish ✅
+  - [ ] ALOS MOD2 - PVS ✅
+  - [ ] ALOS MOD4 - Stonefish ✅
+  - [ ] ALOS MOD4 - PVS ✅
+  - [ ] ALOS MOD5 COMP - Stonefish ✅
+  - [ ] ALOS MOD5 COMP - PVS ✅
+  - [ ] ALOS MOD5 NOCOMP - Stonefish ✅
+  - [ ] ALOS MOD5 NOCOMP - PVS ✅
+  - [ ] PE2E MOD4 - Stonefish ✅
+  - [ ] PE2E MOD4 - PVS ✅
+
+#### 补齐PVS Baseline（Seeds 4-5）
+- [ ] **5个配置 × S1+S2 × seeds [42004, 42005]**
+  - [ ] 所有20个runs完成
+  - 输出：`artifacts/phase3/pvs/*/`
+
+#### 完整性审计
+- [ ] **总runs检查**
+  - [ ] Stonefish：5配置×3场景×5seeds = 75 runs ✅
+  - [ ] PVS baseline：5配置×3场景×5seeds = 75 runs ✅
+  - [ ] 总计150 runs全部完成
+  - [ ] 完整性审计通过：`python check_full_completeness.py --strict`
+
+---
+
+### Phase 4 - 文档与分析
+
+#### Gap量化分析
+- [ ] **配对比较**
+  - [ ] 逐配置、逐场景、逐seed计算degradation
+  - [ ] Bootstrap 95% CI计算
+  - [ ] 生成配对差异表：`results/paired_degradation.csv`
+
+- [ ] **Gate最终判定**
+  - [ ] 硬门检查：所有150 runs
+  - [ ] PVS degradation <30% 检查
+  - [ ] 生成最终Gate报告：`results/final_gate_report.md`
+
+#### 失败归因（如需要）
+- [ ] **系统性失败诊断**
+  - [ ] 识别100%失败的场景/配置组合
+  - [ ] 开环轨迹对比（PVS vs Stonefish）
+  - [ ] 动力学差异量化
+  - [ ] 生成诊断报告：`results/failure_analysis.md`
+
+#### Autoresearch（如触发）
+- [ ] **Blocker记录**
+  - [ ] 写 `research/blockers/2026-12-XX-goal1-sim2sim-gap.md`
+  - [ ] 至少2个可证伪hypothesis
+  - [ ] 按"数据→标签→评测→baseline→架构→文献"排查
+
+- [ ] **Research Ledger**
+  - [ ] 在 `research/LEDGER.jsonl` 写entry
+  - [ ] 包含 `decision` (continue/pivot/stop) 和 `next`
+  - [ ] 运行检查器：`python ../scripts/check_research_ledger.py --goal Goal1 --strict`
+
+#### 最终文档
+- [ ] **Goal1结果报告**
+  - [ ] 决策回顾（D1-D10）
+  - [ ] 执行摘要（150 runs完成）
+  - [ ] Gate判定结果（PASS/DIAGNOSTIC/FAIL）
+  - [ ] Gap量化表格与可视化
+  - [ ] 失败归因（如有）
+  - [ ] 下一步建议
+  - 输出：`doc/goals/goal1_result_20261201.md`
+
+- [ ] **Artifacts打包**
+  - [ ] 所有episodes.jsonl归档
+  - [ ] 所有summary.json归档
+  - [ ] 配对分析脚本与输出
+  - [ ] SHA256清单：`artifacts/MANIFEST.sha256`
+
+---
+
+## 执行进度追踪
+
+**当前状态**：Phase 0 准备中
+
+| Phase | 状态 | 开始日期 | 完成日期 | 备注 |
+|-------|------|----------|----------|------|
+| Phase 0 | ⏳ 未开始 | - | - | 环境与依赖准备 |
+| Phase 1 | ⏸️ 待启动 | - | - | Smoke验证 |
+| Phase 2 | ⏸️ 待启动 | - | - | Screen方向验证 |
+| Phase 3 | ⏸️ 待启动 | - | - | 补全评估 |
+| Phase 4 | ⏸️ 待启动 | - | - | 文档与分析 |
+
+**Blocker追踪**：
+- 无
+
+**Autoresearch状态**：
+- 未触发
 
 ---
