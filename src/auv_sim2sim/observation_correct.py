@@ -7,7 +7,13 @@ from .path import (
     build_pc_path_features,
     get_s1_path,
     get_held_out_path,
+    DEFAULT_LOOKAHEAD_M,
 )
+
+
+# Constants (遵循 CODE_STYLE.md)
+DEFAULT_DESIRED_SPEED_MS = 1.5  # 默认期望速度（米/秒）
+NORMALIZATION_EPSILON = 0.01    # 归一化数值稳定性阈值
 
 
 class ObservationBuilderCorrect:
@@ -92,7 +98,7 @@ class ObservationBuilderCorrect:
             projection=projection,
             attitude=att_t,
             path=self.path,
-            lookahead_m=3.0,
+            lookahead_m=DEFAULT_LOOKAHEAD_M,
         )
 
         # Extract 5D features (indices 0,1,2,3,7 from 8D)
@@ -131,7 +137,7 @@ class ObservationBuilderCorrect:
                          velocity: Tuple[float, float, float],
                          heading_d: float = 0.0,
                          pitch_d: float = 0.0,
-                         speed_d: float = 1.5) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+                         speed_d: float = DEFAULT_DESIRED_SPEED_MS) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Build complete observation.
 
         Args:
@@ -165,7 +171,7 @@ class GroupNormalizer:
                  norm_path_std: torch.Tensor,
                  norm_command_mean: torch.Tensor,
                  norm_command_std: torch.Tensor,
-                 eps: float = 0.01,
+                 eps: float = NORMALIZATION_EPSILON,
                  device: str = 'cpu'):
         """Initialize group normalizer.
 

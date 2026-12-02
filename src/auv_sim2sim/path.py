@@ -11,6 +11,11 @@ from typing import Tuple
 from dataclasses import dataclass
 
 
+# Constants (遵循 CODE_STYLE.md 和 CODE_INTERFACE_CONTRACT.md)
+DEFAULT_LOOKAHEAD_M = 3.0  # 默认前瞻距离（米），与 auv-local 保持一致
+NUMERICAL_EPSILON = 1e-9   # 数值稳定性阈值，防止除零错误
+
+
 @dataclass
 class PathProjection:
     """Path projection result, compatible with BatchedPathProjection."""
@@ -57,7 +62,7 @@ class StraightLinePath:
         direction = self.end - self.start
         self.length_m = torch.linalg.norm(direction).item()
 
-        if self.length_m < 1e-9:
+        if self.length_m < NUMERICAL_EPSILON:
             raise ValueError("Path length must be positive")
 
         self.tangent_unit = direction / self.length_m
@@ -102,7 +107,7 @@ class StraightLinePath:
         tangent_xy = self.tangent_unit[:2]
         tangent_xy_norm = torch.linalg.norm(tangent_xy)
 
-        if tangent_xy_norm > 1e-9:
+        if tangent_xy_norm > NUMERICAL_EPSILON:
             # Signed cross-track: positive = right of path
             # cross product: tangent_xy × error_xy gives signed distance
             horizontal_error = (
@@ -255,7 +260,7 @@ def build_pc_path_features(
     # Progress and remaining ratio
     total_length = path.total_length_m_for(batch_size)
     progress_ratio = torch.clamp(
-        projection.progress_m / torch.clamp(total_length, min=1e-9),
+        projection.progress_m / torch.clamp(total_length, min=NUMERICAL_EPSILON),
         0.0,
         1.0
     )
@@ -277,7 +282,7 @@ def build_pc_path_features(
     delta_horizontal = torch.linalg.norm(delta[:, :2], dim=1)
 
     lookahead_heading = torch.where(
-        delta_horizontal > 1e-9,
+        delta_horizontal > NUMERICAL_EPSILON,
         torch.atan2(delta[:, 1], delta[:, 0]),
         tangent_heading,
     )
