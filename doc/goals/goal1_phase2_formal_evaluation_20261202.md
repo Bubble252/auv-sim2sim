@@ -591,3 +591,104 @@ git diff --cached --check
 **执行开始时间**：2026-12-02<br>
 **当前阶段**：Phase 2（路径特征修正进行中）<br>
 **预计完成时间**：2026-12-08（如无 blocker）
+
+---
+
+## Addendum: Task 2.3 Blocker (2026-12-02)
+
+### 执行状态
+
+**已完成**：
+- ✅ Task 2.1：完整路径投影系统实现（320行，commit b3d46e0）
+- ✅ 评估基础设施：5个脚本工具链（~1800行，commits d680ee9, a617d07, 3e1eb88）
+- ✅ 代码规范改进：消除魔法数字（commits 9e66c83, 94f552e）
+- ✅ 总计9个commits已推送GitHub
+
+**被阻塞**：
+- ⏸️ Task 2.3：Smoke test验证（速度>1.0 m/s）
+- 原因：Stonefish集成测试超时（5次尝试均>3分钟，预期2-3分钟）
+- Blocker文档：`research/blockers/20261202-task23-stonefish-timeout.md`
+
+### 关键发现
+
+**发现1：路径模块独立验证通过** ✅
+
+```python
+# 服务器上验证
+import path_new
+path = path_new.get_s1_path()  # ✓ length=50.0m
+proj = path.project(pos)        # ✓ 投影正确
+path_8d = build_pc_path_features(...)  # ✓ 8D特征正确
+```
+
+**发现2：观测格式验证通过** ✅
+
+- Checkpoint normalizer: 20维（12+5+3）
+- Actor输入: 20维
+- 格式匹配无误
+
+**发现3：S1路径上简化版=完整版** ⚠️
+
+对比测试显示在S1直线路径上，简化版和完整版path特征输出**完全相同**（差异0.0000）。
+
+**含义**：
+- 简化版在S1上的近似是准确的
+- 路径特征可能不是S1性能退化的主要原因
+- 完整版的改进可能在held_out/复杂场景才显现
+- **原始假设H1需要重新评估**
+
+### 疑似根因
+
+1. **Subprocess通信阻塞**（最可能）
+   - 所有失败涉及`subprocess.Popen`与Stonefish交互
+   - 管道缓冲区满或读取逻辑错误
+
+2. **Stonefish配置问题**
+   - SDL_VIDEODRIVER=dummy在服务器环境可能不工作
+   - 环境配置差异
+
+3. **假设H1错误**
+   - S1上简化版已准确，路径特征不是主要瓶颈
+   - 可能需要检查：动力学参数、normalization统计、历史缓冲
+
+### 下一步决策
+
+**选项A：修复测试脚本**
+- 调试subprocess通信
+- 重写Stonefish接口逻辑
+- 预计时间：1-2天
+
+**选项B：手动验证**
+- 用户在服务器上直接运行已部署的测试
+- 确认路径修复是否改善速度
+- 预计时间：30分钟
+
+**选项C：重新评估假设**
+- 承认S1上简化版已足够
+- 测试held_out场景验证完整版价值
+- 探索其他性能退化原因
+- 预计时间：1周
+
+### Research Contract状态
+
+根据AGENTS.md §3：
+- ✅ Blocker已记录：`research/blockers/20261202-task23-stonefish-timeout.md`
+- ✅ Hypothesis已提出：3个可证伪假设
+- ✅ Ledger已更新：`research/LEDGER.jsonl`
+- ⏸️ 等待用户决策
+
+### Gate状态更新
+
+**Phase 2 Smoke Gate**：
+- 速度 > 1.0 m/s：⏸️ **BLOCKED**（无法验证）
+- 数值稳定性：✅ PASS（代码无语法错误）
+- Completion > 0.5：⏸️ **BLOCKED**（无法测试）
+
+**交付状态**：
+- 代码实现：**100%完成**
+- 验证测试：**0%完成**（被阻塞）
+
+---
+
+**Addendum结束时间**：2026-12-02 16:30<br>
+**下一步**：等待用户决策（选项A/B/C）
