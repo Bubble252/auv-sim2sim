@@ -20,6 +20,12 @@ from datetime import datetime
 # 常量定义（遵循 CODE_INTERFACE_CONTRACT.md）
 CHECKPOINT_PATH = "/data/yhx/underwater-robotics/checkpoints/goal1/alos_mod5_comp_final.pt"
 
+# Gate 阈值常量（来自 Goal1 Phase2 文档 D3/D9 决议）
+GATE_SAFETY_MAX = 0.02              # 安全终止容忍率（2%）
+GATE_COMPLETION_MIN = 0.70          # 最小路径完成度（70%）
+GATE_SPEED_MIN_MS = 1.0             # 最小平均速度（m/s）
+GATE_PVS_DEGRADATION_MAX = 0.30     # PVS 退化容忍率（30%）
+
 SCENARIOS = {
     'S1': {
         'name': 'S1_simple_linear',
@@ -159,10 +165,10 @@ def generate_matrix_config(
                 'matrix_complete': True,
             },
             'soft': {
-                'speed_min_ms': 1.0,
-                'pvs_degradation_max': 0.30,
-                'completion_min': 0.70,
-                'safety_max': 0.02,
+                'speed_min_ms': GATE_SPEED_MIN_MS,
+                'pvs_degradation_max': GATE_PVS_DEGRADATION_MAX,
+                'completion_min': GATE_COMPLETION_MIN,
+                'safety_max': GATE_SAFETY_MAX,
             }
         }
     }

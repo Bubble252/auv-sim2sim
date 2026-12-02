@@ -7,13 +7,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from auv_sim2sim.stonefish_env import StonefishEnv
-from auv_sim2sim.observation_correct import ObservationBuilderCorrect
+from auv_sim2sim.observation_correct import ObservationBuilderCorrect, DEFAULT_DESIRED_SPEED_MS
 from auv_sim2sim.policy_correct import BCPPOPolicyCorrect
 
-# Config
+# Configuration constants
 STONEFISH_BIN = "/data/yhx/underwater-robotics/tools/goal1_stonefish"
 MESH_FILE = "/data/yhx/underwater-robotics/tools/remus100_goal1.obj"
 CHECKPOINT = "/data/yhx/underwater-robotics/checkpoints/goal1/alos_mod5_comp_final.pt"
+
+# Test parameters (遵循代码规范，消除魔法数字)
+SMOKE_TEST_STEPS = 100          # Smoke test 运行步数
+PROGRESS_PRINT_INTERVAL = 20    # 进度打印间隔（步）
+SPEED_THRESHOLD_SUCCESS = 1.0   # 速度成功阈值（m/s），来自 Goal Phase2 Gate
+SPEED_THRESHOLD_PARTIAL = 0.5   # 速度部分成功阈值（m/s）
 
 print("=" * 80)
 print("Final Test: Correct 12+5+3 Observation + Group Normalization")
@@ -34,14 +40,14 @@ else:
 obs_builder = ObservationBuilderCorrect(device='cpu', scenario='S1')
 print("✓ Observation builder (12+5+3) with complete path projection")
 
-# Run 100 steps
-print("\n[2/3] Running 100 steps...")
+# Run smoke test
+print(f"\n[2/3] Running {SMOKE_TEST_STEPS} steps...")
 with StonefishEnv(STONEFISH_BIN, MESH_FILE, scenario='S1') as env:
     state = env.reset()
-    
+
     positions_x = [state.position[0]]
-    
-    for step in range(100):
+
+    for step in range(SMOKE_TEST_STEPS):
         # Build observation with correct format
         state_12d, path_5d, command_3d = obs_builder.build_observation(
             position=state.position,
@@ -50,18 +56,18 @@ with StonefishEnv(STONEFISH_BIN, MESH_FILE, scenario='S1') as env:
             velocity=state.velocity,
             heading_d=0.0,
             pitch_d=0.0,
-            speed_d=1.5,
+            speed_d=DEFAULT_DESIRED_SPEED_MS,
         )
-        
+
         # Policy inference
         action = policy.infer_final(state_12d, path_5d, command_3d)
         action_tuple = (action[0].item(), action[1].item(), action[2].item())
-        
+
         # Step
         state, done = env.step(action_tuple)
         positions_x.append(state.position[0])
-        
-        if step % 20 == 0:
+
+        if step % PROGRESS_PRINT_INTERVAL == 0:
             print(f"  Step {step}: x={state.position[0]:.3f}m, u={state.velocity[0]:.3f} m/s")
         
         if done:
@@ -72,22 +78,22 @@ with StonefishEnv(STONEFISH_BIN, MESH_FILE, scenario='S1') as env:
     distance = final_x - positions_x[0]
     duration_s = state.t
     speed = distance / duration_s if duration_s > 0 else 0.0
-    
+
     print(f"\n" + "=" * 80)
     print(f"[3/3] Results:")
     print(f"  Distance: {distance:.3f}m")
     print(f"  Duration: {duration_s:.2f}s")
     print(f"  Avg speed: {speed:.3f} m/s")
-    print(f"  Expected: ~3.0m at 1.5 m/s")
+    print(f"  Expected: ~{DEFAULT_DESIRED_SPEED_MS * 2.0:.1f}m at {DEFAULT_DESIRED_SPEED_MS} m/s")
     print("=" * 80)
-    
-    if speed > 1.0:
+
+    if speed > SPEED_THRESHOLD_SUCCESS:
         print("✅ OBSERVATION FIX SUCCESSFUL!")
-        print("   Speed maintained above 1.0 m/s")
+        print(f"   Speed maintained above {SPEED_THRESHOLD_SUCCESS} m/s (Goal Phase2 Gate)")
         sys.exit(0)
-    elif speed > 0.5:
+    elif speed > SPEED_THRESHOLD_PARTIAL:
         print("⚠️ PARTIAL SUCCESS - speed reduced but not collapsed")
-        print(f"   Speed {speed:.3f} m/s (target 1.5 m/s)")
+        print(f"   Speed {speed:.3f} m/s (target {DEFAULT_DESIRED_SPEED_MS} m/s)")
         sys.exit(0)
     else:
         print("❌ FIX DID NOT WORK - speed still collapsed")
