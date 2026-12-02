@@ -55,8 +55,8 @@ def evaluate_episode(
     
     Args:
         env: Stonefish environment
-        policy: BC + PPO policy
-        obs_builder: Observation builder
+        policy: BC + PPO policy (with normalization)
+        obs_builder: Observation builder (with normalization)
         config_name: Configuration name
         seed: Seed for this run
         save_trace: Whether to save step-by-step trace

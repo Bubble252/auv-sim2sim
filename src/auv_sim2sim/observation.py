@@ -1,21 +1,27 @@
 """Observation builder for 920-dim PC observations."""
 
 import torch
-from typing import Tuple
+from typing import Tuple, Optional
 from .simple_path import build_path_features_s1
 
 
 class ObservationBuilder:
     """Build 920-dim observations for PC policy."""
     
-    def __init__(self, device: str = 'cpu'):
+    def __init__(self, device: str = 'cpu', 
+                 norm_mean: Optional[torch.Tensor] = None,
+                 norm_std: Optional[torch.Tensor] = None):
         """Initialize observation builder.
         
         Args:
             device: torch device
+            norm_mean: (20,) normalization mean (optional)
+            norm_std: (20,) normalization std (optional)
         """
         self.device = device
         self.target_speed = 1.5  # m/s
+        self.norm_mean = norm_mean.to(device) if norm_mean is not None else None
+        self.norm_std = norm_std.to(device) if norm_std is not None else None
     
     def build_state_20d(self, 
                        position: Tuple[float, float, float],
@@ -71,6 +77,10 @@ class ObservationBuilder:
             heading_error, pitch_error, speed_error,     # 15-17: command_error
             progress, remaining,                          # 18-19: path_progress
         ], dtype=torch.float32, device=self.device)
+        
+        # Apply empirical normalization if available
+        if self.norm_mean is not None and self.norm_std is not None:
+            state = (state - self.norm_mean) / (self.norm_std + 1e-8)
         
         return state
     

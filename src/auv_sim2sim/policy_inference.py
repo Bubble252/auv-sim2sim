@@ -19,6 +19,13 @@ class BCPPOPolicy:
         checkpoint = torch.load(checkpoint_path, map_location=device)
         model_state = checkpoint['model_state_dict']
         
+        # Load normalization statistics if available
+        self.norm_mean = None
+        self.norm_std = None
+        if '_ppo_actor_normalizer._mean' in model_state:
+            self.norm_mean = model_state['_ppo_actor_normalizer._mean'][0]  # (20,)
+            self.norm_std = model_state['_ppo_actor_normalizer._std'][0]    # (20,)
+        
         # Build BC networks
         self.bc_actor = self._build_actor(model_state, 'frozen_bc_actor.')
         self.bc_encoder = self._build_encoder(model_state, 'frozen_bc_actor_encoder.network.')
