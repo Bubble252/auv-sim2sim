@@ -31,8 +31,8 @@ if policy.normalizer is not None:
 else:
     print("⚠️ No normalization found")
 
-obs_builder = ObservationBuilderCorrect(device='cpu')
-print("✓ Observation builder (12+5+3)")
+obs_builder = ObservationBuilderCorrect(device='cpu', scenario='S1')
+print("✓ Observation builder (12+5+3) with complete path projection")
 
 # Run 100 steps
 print("\n[2/3] Running 100 steps...")
