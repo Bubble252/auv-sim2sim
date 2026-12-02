@@ -30,10 +30,10 @@ from auv_sim2sim.scenarios import get_scenario, ScenarioType
 # 配置
 CHECKPOINT_PATH = PROJECT_ROOT / "artifacts/checkpoints/alos_mod5_comp_final.pt"
 SCENARIO_TYPE = ScenarioType.S1_SIMPLE
-OUTPUT_DIR = Path(os.environ.get(
-    "PHASE1_SMOKE_OUT",
-    "/data/yhx/underwater-robotics/runs/goal1_smoke/phase1_alos_mod5_comp"
-))
+
+# 输出路径：优先用环境变量，否则用本地临时目录
+default_output = PROJECT_ROOT / "artifacts/runs/phase1_smoke"
+OUTPUT_DIR = Path(os.environ.get("PHASE1_SMOKE_OUT", str(default_output)))
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 result = {
