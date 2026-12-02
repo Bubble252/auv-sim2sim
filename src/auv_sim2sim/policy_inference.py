@@ -2,7 +2,8 @@
 
 import torch
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Tuple, Optional
+from .observation_correct import GroupNormalizer
 
 
 class BCPPOPolicy:
@@ -20,11 +21,31 @@ class BCPPOPolicy:
         model_state = checkpoint['model_state_dict']
         
         # Load normalization statistics if available
-        self.norm_mean = None
-        self.norm_std = None
+        # Checkpoint stores 20-dim stats: state(12) + path(5) + command(3)
+        self.normalizer: Optional[GroupNormalizer] = None
         if '_ppo_actor_normalizer._mean' in model_state:
-            self.norm_mean = model_state['_ppo_actor_normalizer._mean'][0]  # (20,)
-            self.norm_std = model_state['_ppo_actor_normalizer._std'][0]    # (20,)
+            mean_20d = model_state['_ppo_actor_normalizer._mean'][0]  # (20,)
+            std_20d = model_state['_ppo_actor_normalizer._std'][0]    # (20,)
+            
+            # Split into groups: state(12) + path(5) + command(3) = 20
+            state_mean = mean_20d[:12]
+            state_std = std_20d[:12]
+            
+            path_mean = mean_20d[12:17]
+            path_std = std_20d[12:17]
+            
+            command_mean = mean_20d[17:20]
+            command_std = std_20d[17:20]
+            
+            self.normalizer = GroupNormalizer(
+                norm_state_mean=state_mean,
+                norm_state_std=state_std,
+                norm_path_mean=path_mean,
+                norm_path_std=path_std,
+                norm_command_mean=command_mean,
+                norm_command_std=command_std,
+                device=device
+            )
         
         # Build BC networks
         self.bc_actor = self._build_actor(model_state, 'frozen_bc_actor.')
