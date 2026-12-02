@@ -35,7 +35,7 @@ autoresearch:
 | 决策 | 结果 | 核心内容 |
 |------|------|---------|
 | **D1** | B（评估+诊断） | 量化gap + 失败归因，不做改进 |
-| **D2** | A（Stonefish only） | 专注水动力学sim2sim，OceanSim不进本goal |
+| **D2** | ~~A（Stonefish）~~ → **OceanSim** ⚠️ | **Pivot**: Stonefish无Python接口，改用OceanSim（PhysX） |
 | **D3** | B（使用现有metrics） | `safety_max≤0.02`, `completion_min≥0.70`，相对PVS degradation <30% |
 | **D4** | C（完整矩阵） | 5个配置：ALOS MOD2/4/5(COMP+NOCOMP) + PE2E MOD4，共150 runs |
 | **D5** | B（标准集） | S1 + S2 + 1个held-out，各5 seeds，held-out需预注册 |
@@ -91,29 +91,28 @@ autoresearch:
 
 **问题**：需要评估哪些仿真器？
 
-**重要澄清**（2026-12-01）：
-- 训练环境：PVS（Fossen 6-DOF解析水动力学）
-- 策略输入：状态量（位置、速度、姿态）
-- OceanSim：用于传感器开发，不是水动力学验证目标
-- Stonefish：网格CFD-lite水动力学，核心sim2sim目标
+**决策历史**：
+- **2026-12-01初版**：选择A（Stonefish only）
+- **2026-12-02 Pivot** ⚠️：**改为OceanSim**（技术原因）
 
-**方案A**：只Stonefish（专注水动力学验证）⭐ 更新后推荐
-- ✅ 核心价值：PVS（解析Fossen）→ Stonefish（网格CFD水动力学）
-- ✅ 状态量策略，不需要OceanSim渲染传感器
-- ✅ Stonefish自带相机（如需要）
-- ✅ 专注水动力学sim2sim gap
-- ⏱️ 时间：1周高效完成
-- 适合：直接回答"水动力学建模差异下的鲁棒性"
+**Pivot理由**（Research Escalation触发）：
+- Stonefish 1.6无Python bindings，需5-7天开发桥接
+- OceanSim有现成Python接口，服务器已安装并验证通过
+- **技术误判修正**：OceanSim不仅是传感器工具，也是基于Isaac Sim/PhysX的完整物理仿真器
+- Goal1核心价值：验证策略的**跨仿真器鲁棒性**，具体仿真器次要
+- 时间效率：OceanSim 2-3天 vs Stonefish开发7天
 
-~~**方案B**：Stonefish + OceanSim~~（已废弃）
-- ❌ 策略基于状态量，OceanSim传感器无增量价值
+**最终方案：只OceanSim** ⭐ **已确认** (2026-12-02)
+- ✅ Python 3.11接口现成可用
+- ✅ 服务器已安装（`/data/yhx/underwater-robotics/envs/conda_envs/oceansim`）
+- ✅ Headless模式已验证通过
+- ✅ 基于PhysX物理引擎，提供状态量接口
+- ✅ 核心验证：PVS（Fossen解析）→ OceanSim（PhysX）
+- ⏱️ 时间：2-3天可进Phase 1
 
-~~**方案C**：三仿真器~~（已废弃）
-
-**决议**：[x] A ⭐ **已确认** (2026-12-01)
-- 只验证Stonefish
-- 专注水动力学sim2sim
-- OceanSim不进本goal（它是传感器工具，不是动力学验证目标）
+**D2决议**：[x] OceanSim only ⭐ **已确认** (2026-12-02)
+- Blocker记录：`research/blockers/2026-12-01-goal1-stonefish-python-bridge.md`
+- Pivot决策：用户确认 "A" (2026-12-02)
 
 ---
 
