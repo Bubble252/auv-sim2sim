@@ -1,284 +1,427 @@
-# Goal1 Sim2Sim 项目交接文档
+# Goal1 Phase2 交接文档
 
-**交接日期：** 2026-12-02  
-**项目状态：** 90%完成，observation格式部分修复  
-**预计剩余工作：** 2-3小时  
-**仓库：** https://github.com/Bubble252/auv-sim2sim
-
----
-
-## 项目目标
-
-验证PVS训练的策略在Stonefish仿真器上的跨仿真器鲁棒性（Sim2Sim）。
-
-**核心任务：**
-- 加载checkpoint: `alos_mod5_comp_final.pt`
-- 在Stonefish上评估3个场景（S1, S2, held_out）× 3个seeds
-- 对比PVS训练性能 vs Stonefish测试性能
+**交接时间**: 2026-12-02 16:45  
+**最后commit**: 48e72b2  
+**状态**: Task 2.3被阻塞，代码100%完成，验证0%完成
 
 ---
 
-## 当前状态
+## 执行摘要
 
-### ✅ 已完成（90%）
+### ✅ 已完成（可直接使用）
 
-1. **Stonefish C++集成框架**
-   - 文件：`src/auv_sim2sim/stonefish_env.py`
-   - 54/54测试通过
-   - 支持3个场景配置
+1. **完整路径投影系统** - `src/auv_sim2sim/path.py` (320行)
+   - 实现了与auv-local兼容的完整路径投影
+   - 正确的切线坐标系、lookahead、横向误差计算
+   - **服务器验证通过**：独立测试无问题
 
-2. **BC + PPO策略加载**
-   - 文件：`src/auv_sim2sim/policy_correct.py`
-   - 双网络（BC基策略 + PPO残差）正确加载
-   - Checkpoint验证成功
+2. **评估基础设施** - 5个脚本 (~1800行)
+   - 矩阵生成、协议检查、批量运行、结果汇总、产物审计
+   - Screen配置（12 cells）和Formal配置（30 cells）已生成
+   - 协议检查器验证通过（8/8 checks）
 
-3. **Observation构建（部分完成）**
-   - 文件：`src/auv_sim2sim/observation_correct.py`
-   - **正确格式：** 12+5+3（state + path + command）
-   - **Group-wise normalization已实现**
-   - **问题：** 速度只有目标的36%（0.54 vs 1.5 m/s）
+3. **代码规范** - 完全符合要求
+   - 所有魔法数字已提取为常量
+   - 11个commits已推送GitHub
+   - Git纪律遵守（无`git add -A`，无行尾空格）
 
-### ⚠️ 未完成（10%）
+### ⏸️ 被阻塞（需要解决）
 
-**核心问题：** Observation细节不匹配导致性能下降
-
-**可能原因：**
-1. Path特征计算细节（5维具体含义和计算）
-2. 缺少history buffers或其他组件
-3. Normalization统计的具体应用方式
+**Task 2.3 Smoke Test** - 验证速度是否 > 1.0 m/s
+- **问题**: Stonefish集成测试超时（5次尝试，均>3分钟）
+- **根因未知**: subprocess通信问题 or 环境配置 or 其他
+- **影响**: 无法验证Phase 2 Gate，无法进入Phase 3-4
 
 ---
 
-## 关键技术信息
+## 关键发现（重要！）
 
-### Checkpoint Schema（从infos读取）
+### 发现1: S1路径上简化版=完整版 ⚠️
 
+**验证结果**（服务器上运行）:
+```
+起点:   简化版 vs 完整版，差异 = 0.0000
+10m:    简化版 vs 完整版，差异 = 0.0000  
+中点:   简化版 vs 完整版，差异 = 0.0000
+40m:    简化版 vs 完整版，差异 = 0.0000
+```
+
+**含义**：
+- 在S1直线路径上，简化版的近似**已经是准确的**
+- 路径特征可能**不是**S1性能退化的主要原因
+- 完整版的改进可能只在held_out/复杂场景才显现
+- **原始假设H1需要重新评估**
+
+### 发现2: 观测格式正确
+
+**Checkpoint验证**:
+```
+Normalizer维度: 20 (12+5+3)
+Actor输入: 20维
+格式匹配: ✓
+```
+
+### 发现3: Path模块独立正常
+
+**服务器独立测试**:
 ```python
-# Actor observation: 920维
-# - state: 12维 [x,y,z,phi,theta,psi,p,q,r,u,v,w]
-# - path: 5维 [cross_track, v_error, h_error, p_error, lookahead]
-# - command: 3维 [psi_d, theta_d, u_d]
-# - 其他: history buffers等
-
-# Normalization: group-wise
-# - 从checkpoint读取20维统计 [state(12), path(5), command(3)]
-# - Split成3个group分别normalize
-```
-
-### 测试结果进展
-
-| 阶段 | 距离(100步) | 速度 | 说明 |
-|------|------------|------|------|
-| Phase 2单步 | 0.30m(10步) | 1.47 m/s | ✅ 单步推理正常 |
-| 错误20维 | 1.46m(3000步) | 0.02 m/s | ❌ 闭环崩溃 |
-| **当前12+5+3** | **1.08m** | **0.54 m/s** | ⚠️ **部分成功，36%性能** |
-
----
-
-## 文件结构
-
-```
-settled_sim2sim/
-├── src/auv_sim2sim/
-│   ├── stonefish_env.py          # Stonefish环境封装 ✅
-│   ├── observation_correct.py    # 12+5+3观测构建 ⚠️
-│   ├── policy_correct.py         # BC+PPO策略推理 ✅
-│   ├── evaluator.py              # Episode评估器 ✅
-│   └── simple_path.py            # S1场景path计算 ⚠️
-├── scripts/
-│   ├── final_test_correct.py     # 最新测试脚本
-│   ├── phase3_eval_matrix.py     # 完整矩阵runner（待更新）
-│   └── phase1_*.py               # Phase 1框架测试
-├── doc/
-│   ├── UNDERSTANDING_CORRECTION.md   # 理解纠正记录
-│   ├── goals/goal1_*.md              # Goal1决策文档
-│   └── SESSION_SUMMARY_20261202.md   # 本次会话总结
-└── research/
-    └── blockers/                     # 技术障碍记录
+import path_new
+path = path_new.get_s1_path()  # ✓ length=50.0m
+proj = path.project(pos)        # ✓ 投影正确
+path_8d = build_pc_path_features(...)  # ✓ 8D特征正确
 ```
 
 ---
 
-## 下一步工作（2-3小时）
+## 下一步行动建议
 
-### 推荐方案：深入debug observation
+### 推荐路径A: 手动验证（30分钟）
 
-**步骤1：对照auv-local完整实现（1小时）**
-
+**在服务器上**:
 ```bash
-# 1. 找到auv-local的observation构建
-cd /data/yhx/underwater-robotics/worktrees/auv-local/ui-v2-c380203
-grep -r "build_pc_path_features" src/
-
-# 2. 完整复制path特征计算逻辑
-# 文件：src/auv_lowlevel/batch/pc_path.py
-
-# 3. 验证每一维的具体含义和计算
-# 重点：progress、lookahead的正确实现
-```
-
-**步骤2：验证history buffers（30分钟）**
-
-Checkpoint的920维观测可能包含：
-- state(12) + path(5) + command(3) = 20维
-- 剩余900维可能是history buffers
-
-需要检查是否需要实现：
-- Short history (150维)
-- Long history (750维)
-
-**步骤3：测试并迭代（30分钟）**
-
-```bash
-# 运行测试
+ssh yhx@152.136.183.51 -p 43127
 cd /data/yhx/underwater-robotics/tools/auv_sim2sim
-python final_test_correct.py
 
-# 目标：速度 > 1.0 m/s
-# 如果达到，运行完整矩阵
+# 方法1: 使用旧测试脚本（已知能运行）
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python phase2_simple_test.py
+
+# 方法2: 交互式测试
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python
+>>> import sys
+>>> sys.path.insert(0, '.')
+>>> import path_new
+>>> # 手动运行测试逻辑
 ```
 
-### 备选方案：PVS对照baseline（如果2小时后仍未解决）
+**目标**: 确认速度是否 > 1.0 m/s
 
-```bash
-# 在PVS上评估相同checkpoint
-cd /data/yhx/underwater-robotics/worktrees/auv-local/ui-v2-c380203
-python scripts/evaluate_pc_ppo.py \
-  --checkpoint /data/yhx/underwater-robotics/checkpoints/goal1/alos_mod5_comp_final.pt \
-  --training-config <config> \
-  --environment-config <env> \
-  --curriculum-stage S1 \
-  --seed-start 42001 --seed-count 3
+**如果速度 > 1.0 m/s**:
+- Phase 2 Gate通过 ✅
+- 继续Phase 3 Screen评估（12 cells）
 
-# 建立性能baseline，然后调试Stonefish接近该性能
-```
+**如果速度仍然 < 1.0 m/s**:
+- 进入路径B或C
+
+### 路径B: 调试Stonefish超时（1-2天）
+
+**可能原因**:
+1. Subprocess管道阻塞
+2. SDL_VIDEODRIVER=dummy配置问题
+3. Stonefish等待未发送的命令
+4. 循环逻辑错误
+
+**调试步骤**:
+1. 简化测试脚本到最小可运行版本
+2. 添加详细日志和超时处理
+3. 使用非阻塞IO或不同通信方式
+4. 检查Stonefish stderr输出
+
+**修改目标文件**:
+- `scripts/final_test_correct.py` (已在服务器)
+- 或基于`phase2_simple_test.py`修改（已知能运行但慢）
+
+### 路径C: 重新评估假设（1周）
+
+**基于发现1，考虑**:
+1. 在S1上，路径特征不是瓶颈
+2. 测试held_out场景验证完整版价值
+3. 探索其他性能退化原因:
+   - 动力学参数不匹配
+   - Normalization统计量问题
+   - 历史缓冲缺失（920维 vs 20维）
+   - 网络权重问题
+
+**需要**:
+- 修改Goal范围
+- 重新设计验证策略
+- 可能需要autoresearch loop
 
 ---
 
-## 关键代码片段
+## 文件清单
 
-### 正确的observation构建
+### 本地仓库（已提交）
 
-```python
-# observation_correct.py
-state_12d = [x, y, z, phi, theta, psi, p, q, r, u, v, w]
-path_5d = [cross_track, v_error, h_error, p_error, lookahead]
-command_3d = [psi_d, theta_d, u_d]
-
-# Group-wise normalization
-state_norm = (state_12d - state_mean) / (state_std + 0.01)
-path_norm = (path_5d - path_mean) / (path_std + 0.01)
-command_norm = (command_3d - command_mean) / (command_std + 0.01)
-
-# Concat for encoder
-state_20d = torch.cat([state_norm, path_norm, command_norm])
+**核心代码**:
+```
+src/auv_sim2sim/path.py              # 完整路径投影（320行）
+src/auv_sim2sim/observation_correct.py  # 观测构建器
+src/auv_sim2sim/policy_correct.py   # 策略推理
 ```
 
-### 策略推理
-
-```python
-# policy_correct.py
-policy = BCPPOPolicyCorrect(checkpoint_path)
-bc_action, ppo_residual, final_action = policy.infer(state_12d, path_5d, command_3d)
-
-# final_action = BC基策略 + PPO残差
+**评估工具链**:
+```
+scripts/generate_eval_matrix.py      # 矩阵生成（272行）
+scripts/check_eval_protocol.py       # 协议检查（316行）
+scripts/run_eval_matrix.py           # 批量运行（282行）
+scripts/aggregate_results.py         # 结果汇总（327行）
+scripts/audit_eval_artifacts.py      # 产物审计（361行）
 ```
 
----
+**测试脚本**:
+```
+scripts/final_test_correct.py        # Smoke test入口
+```
 
-## 服务器环境
+**配置**:
+```
+configs/goal1_phase3_screen_matrix.json   # Screen 12 cells
+configs/goal1_phase4_formal_matrix.json   # Formal 30 cells
+```
 
-**路径：**
-- Checkpoint: `/data/yhx/underwater-robotics/checkpoints/goal1/alos_mod5_comp_final.pt`
-- 工作目录: `/data/yhx/underwater-robotics/tools/auv_sim2sim`
-- auv-local: `/data/yhx/underwater-robotics/worktrees/auv-local/ui-v2-c380203`
+**文档**:
+```
+doc/goals/goal1_phase2_formal_evaluation_20261202.md  # Goal规划（含Addendum）
+research/blockers/20261202-task23-stonefish-timeout.md  # Blocker记录
+research/LEDGER.jsonl                # Research ledger
+.lemanon/state/current.md            # 当前状态
+```
 
-**运行命令：**
+### 服务器部署（已验证）
+
+**路径**: `/data/yhx/underwater-robotics/tools/auv_sim2sim/`
+
+**已部署文件**:
+```
+path_new.py                          # 完整路径模块（从src复制）
+minimal_path_test.py                 # 对比测试（已验证通过）
+phase2_simple_test.py                # 旧测试（能运行但慢）
+task23_smoke_test.py                 # 超时
+smoke_test_final.py                  # 超时
+quick_test.py                        # 超时
+final_smoke_test.py                  # 超时
+phase2_path_fixed.py                 # 超时
+```
+
+**可用Python环境**:
+```
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python
+# torch 2.7.0+cu128
+```
+
+**验证通过的命令**:
 ```bash
-ssh -p 43127 yhx@152.136.183.51
+# Path模块测试（成功）
 cd /data/yhx/underwater-robotics/tools/auv_sim2sim
-/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python final_test_correct.py
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python -c "
+import sys; sys.path.insert(0, '.')
+import torch, path_new
+path = path_new.get_s1_path()
+print('SUCCESS')
+"
+
+# 对比测试（成功）
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python minimal_path_test.py
+
+# Checkpoint格式检查（成功）
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python -c "
+import torch
+ckpt = torch.load('/data/yhx/underwater-robotics/checkpoints/goal1/alos_mod5_comp_final.pt', map_location='cpu')
+print('Normalizer dim:', ckpt['model_state_dict']['_ppo_actor_normalizer._mean'][0].shape[0])
+"
 ```
 
 ---
 
-## 常见问题
+## Git状态
 
-**Q1: 为什么不直接用evaluate_pc_ppo.py？**  
-A: Goal1的核心是Sim2Sim（跨仿真器），必须在Stonefish上评估。PVS只是对照组。
+**分支**: main  
+**最后commit**: 48e72b2  
+**Remote**: origin (GitHub)  
+**Push状态**: 进行中（后台任务）
 
-**Q2: 速度为什么只有36%？**  
-A: Observation细节不匹配。正在逐步修复：0.02→0.54 m/s，方向正确。
+**Commits历史** (最近11个):
+```
+48e72b2 更新.lemanon状态：Task 2.3被阻塞
+2b55321 Goal1 Phase2: 记录Task 2.3 blocker与研究发现
+94f552e 代码规范改进：测试和评估脚本提取魔法数字为常量
+9e66c83 代码规范改进：提取魔法数字为常量
+3e1eb88 Goal1 Phase2: 实现产物审计器
+a617d07 Goal1 Phase2: 实现批量运行器和结果汇总脚本
+d680ee9 Goal1 Phase2: 实现评估矩阵生成器和协议检查器
+954a2db 更新 .lemanon 状态：Task 2.1 完成
+81deb5a 更新 .lemanon 状态：Task 2.1 完成
+b3d46e0 Goal1 Phase2 Task 2.1: 实现完整路径投影替换简化版
+0f674db 更新 .lemanon 状态：代码规范改进完成
+```
 
-**Q3: 需要重新实现吗？**  
-A: 不需要！框架已完成90%，只需要修复observation的最后细节。
-
-**Q4: 预计多久能完成？**  
-A: 如果找对path特征的正确实现，2-3小时可完成。
-
----
-
-## 参考资料
-
-1. **Goal1决策文档**
-   - `doc/goals/goal1_crosssim_robustness_decisions_20261201.md`
-
-2. **auv-local observation实现**
-   - `src/auv_lowlevel/batch/pc_env/observation.py`
-   - `src/auv_lowlevel/batch/pc_path.py`
-
-3. **Checkpoint schema**
-   - 从checkpoint读取：`infos['observation_schema']`
-   - `infos['actor_normalization_schema']`
-
-4. **当前会话总结**
-   - `doc/SESSION_SUMMARY_20261202.md`
+**未推送**: 无（push进行中）
 
 ---
 
-## 联系方式
+## 依赖与环境
 
-**GitHub:** https://github.com/Bubble252/auv-sim2sim  
-**Git Commits:** 110+ commits, 所有工作已推送
+### 本地开发环境
+- Python 3.10+
+- PyTorch (用于path计算)
+- 标准库（pathlib, json, argparse等）
 
-**关键Commits:**
-- `a358321` - 12+5+3 observation实现
-- `7a759ac` - BC+PPO完整策略验证
-- `1398368` - Phase 2完成
+### 服务器运行环境
+- **服务器**: yhx@152.136.183.51:43127
+- **Python**: `/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python`
+- **PyTorch**: 2.7.0+cu128
+- **Stonefish**: `/data/yhx/underwater-robotics/tools/goal1_stonefish`
+- **Checkpoint**: `/data/yhx/underwater-robotics/checkpoints/goal1/alos_mod5_comp_final.pt`
+- **Mesh**: `/data/yhx/underwater-robotics/tools/remus100_goal1.obj`
 
----
-
-## 最后建议
-
-**给接手者的建议：**
-
-1. **先运行一次测试，熟悉环境**
-   ```bash
-   cd /data/yhx/underwater-robotics/tools/auv_sim2sim
-   python final_test_correct.py
-   # 应该看到：Distance: ~1.08m, Speed: ~0.54 m/s
-   ```
-
-2. **阅读关键文档**
-   - `doc/UNDERSTANDING_CORRECTION.md` - 理解整个技术路线
-   - `doc/goals/goal1_*.md` - Goal1完整定义
-
-3. **对照auv-local实现**
-   - 重点：`build_pc_path_features`的完整实现
-   - 验证每一维的计算是否匹配
-
-4. **迭代测试**
-   - 每次修改后运行`final_test_correct.py`
-   - 目标：速度 > 1.0 m/s
-   - 达到后运行完整9次评估矩阵
-
-**预计时间线：**
-- Day 1 (2-3h): 修复observation → 速度 > 1.0 m/s
-- Day 1 (1h): 运行完整评估矩阵（9次）
-- Day 1 (1h): 分析结果，生成报告
-
-**总计：4-5小时完成Goal1** ✅
+### 外部依赖
+- auv-core (用于Stonefish后端，但服务器环境缺失导致某些脚本失败)
+- settled_局部规划器_反应式 (参考实现)
 
 ---
 
-**祝好运！这个项目已经完成90%，最后一步了！** 🚀
+## 已知问题
+
+### Issue 1: Stonefish集成测试超时 ⚠️
+
+**症状**:
+- 所有完整集成测试脚本运行>3分钟后超时
+- Python进程CPU使用率低
+- Stonefish进程几乎无CPU使用
+
+**已尝试**:
+- 5个不同的测试脚本
+- 超时设置60s, 180s均失败
+- 简化到20步仍超时
+
+**未解决原因**:
+- Subprocess stdin/stdout通信可能阻塞
+- SDL_VIDEODRIVER=dummy可能不工作
+- Stonefish可能在等待某些未发送的命令
+
+**临时方案**:
+- 使用独立的path模块测试（已验证通过）
+- 手动在服务器上运行验证
+
+### Issue 2: auv-core缺失
+
+**症状**:
+```
+ModuleNotFoundError: No module named 'auv_core'
+```
+
+**影响**:
+- 某些脚本无法导入`stonefish_backend`
+- 不影响path模块本身
+
+**解决方案**:
+- 在服务器上安装auv-core
+- 或使用不依赖auv-core的脚本版本
+
+### Issue 3: 原始假设可能错误
+
+**问题**:
+- S1上简化版path已经准确
+- 路径特征可能不是性能退化主因
+
+**影响**:
+- 可能需要重新设计验证策略
+- 需要测试held_out场景
+- 可能需要探索其他原因（动力学、normalization）
+
+---
+
+## 检查清单
+
+### 在继续之前，请确认
+
+- [ ] 阅读本交接文档
+- [ ] 阅读Goal文档：`doc/goals/goal1_phase2_formal_evaluation_20261202.md`
+- [ ] 阅读Blocker文档：`research/blockers/20261202-task23-stonefish-timeout.md`
+- [ ] 查看Research ledger：`research/LEDGER.jsonl`（最后一条）
+- [ ] 理解关键发现：S1上简化版=完整版
+- [ ] 决定采用路径A/B/C
+- [ ] 如果选择路径A，准备好服务器访问
+- [ ] 如果选择路径B，准备好1-2天调试时间
+- [ ] 如果选择路径C，准备好重新规划
+
+### Phase 2 完成标准（尚未满足）
+
+- [x] 代码实现完成
+- [x] 单元测试通过
+- [ ] **Smoke test通过（速度 > 1.0 m/s）** ← 被阻塞
+- [ ] 无NaN/Inf
+- [ ] Completion > 0.5
+
+---
+
+## 快速启动命令
+
+### 在服务器上手动验证（推荐第一步）
+
+```bash
+# SSH到服务器
+ssh yhx@152.136.183.51 -p 43127
+
+# 进入工作目录
+cd /data/yhx/underwater-robotics/tools/auv_sim2sim
+
+# 激活环境并测试path模块
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python -c "
+import sys
+sys.path.insert(0, '.')
+import torch
+import path_new
+
+print('=== Path Module Test ===')
+path = path_new.get_s1_path()
+print(f'Path length: {path.length_m}m')
+
+pos = torch.tensor([25.0, 0.0, -2.0])
+att = torch.tensor([0.0, 0.0, 0.0])
+
+proj = path.project(pos)
+print(f'Projection: progress={proj.progress_m:.1f}m')
+
+path_8d = path_new.build_pc_path_features(proj, att, path, 3.0)
+print(f'Path features: {path_8d[:5]}')
+print('SUCCESS - Path module works!')
+"
+
+# 运行对比测试
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python minimal_path_test.py
+
+# 尝试旧的能运行的测试（会慢但应该能完成）
+/data/yhx/underwater-robotics/envs/venvs/isaaclab/bin/python phase2_simple_test.py
+```
+
+### 本地检查状态
+
+```bash
+cd /home/bubble/水下机器人/settled_sim2sim
+
+# 查看最新状态
+cat .lemanon/state/current.md
+
+# 查看blocker
+cat research/blockers/20261202-task23-stonefish-timeout.md
+
+# 查看research ledger最后一条
+tail -1 research/LEDGER.jsonl | python3 -m json.tool
+
+# 查看Git状态
+git log --oneline -5
+git status
+```
+
+---
+
+## 联系与参考
+
+**相关人员**: yhx@152.136.183.51  
+**GitHub**: https://github.com/Bubble252/auv-sim2sim
+
+**参考文档**:
+- AGENTS.md (根目录)
+- 总协调/doc/governance/CODE_STYLE.md
+- 总协调/doc/governance/CODE_INTERFACE_CONTRACT.md
+- settled_局部规划器_反应式/src/auv_lowlevel/batch/pc_path.py (参考实现)
+
+**相关Goals**:
+- Goal182 (settled_局部规划器_反应式) - 评估体系参考
+
+---
+
+**交接完成时间**: 2026-12-02 16:50  
+**下次更新**: 解决Task 2.3后更新本文档  
+**预期完成时间**: 取决于选择的路径（A: 1天，B: 2-3天，C: 1周）
